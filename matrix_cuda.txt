@@ -1,0 +1,148 @@
+%%writefile matrix_mult.cu
+
+#include <iostream>
+#include <cuda.h>
+#include <chrono>
+
+using namespace std;
+using namespace std::chrono;
+
+// ---------------- Sequential Matrix Multiplication ----------------
+void sequentialMatrixMul(int *a, int *b, int *c, int n)
+{
+    for(int i = 0; i < n; i++)
+    {
+        for(int j = 0; j < n; j++)
+        {
+            int sum = 0;
+
+            for(int k = 0; k < n; k++)
+            {
+                sum += a[i * n + k] * b[k * n + j];
+            }
+
+            c[i * n + j] = sum;
+        }
+    }
+}
+
+// ---------------- CUDA Matrix Multiplication ----------------
+__global__ void matrixMul(int *a, int *b, int *c, int n)
+{
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if(row < n && col < n)
+    {
+        int sum = 0;
+
+        for(int k = 0; k < n; k++)
+        {
+            sum += a[row * n + k] * b[k * n + col];
+        }
+
+        c[row * n + col] = sum;
+    }
+}
+
+int main()
+{
+    int n = 500; // 500 x 500 matrix
+
+    int size = n * n * sizeof(int);
+
+    // Host matrices
+    int *a = new int[n * n];
+    int *b = new int[n * n];
+    int *c_seq = new int[n * n];
+    int *c_cuda = new int[n * n];
+
+    // Initialize matrices
+    for(int i = 0; i < n * n; i++)
+    {
+        a[i] = 1;
+        b[i] = 2;
+    }
+
+    // ---------------- Sequential Timing ----------------
+
+    auto start1 = high_resolution_clock::now();
+
+    sequentialMatrixMul(a, b, c_seq, n);
+
+    auto end1 = high_resolution_clock::now();
+
+    auto duration1 =
+    duration_cast<milliseconds>(end1 - start1);
+
+    // ---------------- CUDA Part ----------------
+
+    int *d_a, *d_b, *d_c;
+
+    cudaMalloc((void**)&d_a, size);
+    cudaMalloc((void**)&d_b, size);
+    cudaMalloc((void**)&d_c, size);
+
+    cudaMemcpy(d_a, a, size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_b, b, size, cudaMemcpyHostToDevice);
+
+    // Thread configuration
+    dim3 threadsPerBlock(16, 16);
+
+    dim3 blocksPerGrid(
+        (n + 15) / 16,
+        (n + 15) / 16
+    );
+
+    // CUDA timing start
+    auto start2 = high_resolution_clock::now();
+
+    matrixMul<<<blocksPerGrid, threadsPerBlock>>>
+    (d_a, d_b, d_c, n);
+
+    cudaDeviceSynchronize();
+
+    auto end2 = high_resolution_clock::now();
+
+    auto duration2 =
+    duration_cast<milliseconds>(end2 - start2);
+
+    cudaMemcpy(c_cuda, d_c, size,
+               cudaMemcpyDeviceToHost);
+
+    // ---------------- Output ----------------
+
+    cout << "First 5 Results:" << endl;
+
+    for(int i = 0; i < 5; i++)
+    {
+        cout << c_cuda[i] << " ";
+    }
+
+    cout << endl << endl;
+
+    cout << "Sequential Time : "
+         << duration1.count()
+         << " ms" << endl;
+
+    cout << "CUDA Parallel Time : "
+         << duration2.count()
+         << " ms" << endl;
+
+    // ---------------- Free Memory ----------------
+
+    cudaFree(d_a);
+    cudaFree(d_b);
+    cudaFree(d_c);
+
+    delete[] a;
+    delete[] b;
+    delete[] c_seq;
+    delete[] c_cuda;
+
+    return 0;
+}
+
+
+!nvcc matrix_mult.cu -o matrix_mult
+!./matrix_mult

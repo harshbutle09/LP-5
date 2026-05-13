@@ -1,0 +1,73 @@
+import numpy as np
+import matplotlib.pyplot as plt
+import pandas as pd
+
+df_temp = pd.read_csv("letter-recognition.data")
+columns = ["letter" , "xBox" , "yBox" , "width" , "high" , "onpix" , "xBar" , "yBar" , "x2Bar" , "y2Bar" , "xyBar" , "x2yBar" , "xy2Bar" , "xEge" , "xEgvy" , "yEge" , "yEgvx"]
+
+df = pd.read_csv("letter-recognition.data" , header = None , names= columns)
+
+from sklearn.preprocessing import LabelEncoder
+
+le = LabelEncoder()
+df['letter'] = le.fit_transform(df['letter'])
+
+x = df.drop(columns = ["letter"])
+y = df["letter"]
+
+from sklearn.model_selection import train_test_split
+
+
+x_train , x_test , y_train , y_test = train_test_split(x , y , test_size = 0.2 , random_state = 42)
+
+from sklearn.preprocessing import StandardScaler
+
+scaler = StandardScaler()
+x_train_scaled = scaler.fit_transform(x_train)
+x_test_scaled = scaler.fit_transform(x_test)
+
+
+from keras.utils import to_categorical
+
+y_test_categorical = to_categorical(y_test)
+y_train_categorical = to_categorical(y_train)
+
+
+from keras.models import Sequential
+from keras.layers import Dense
+
+
+model = Sequential()
+model.add(Dense(128 , activation = "relu" , input_dim = 16))
+model.add(Dense(64 , activation = "relu"))
+model.add(Dense(26 , activation = "softmax"))
+
+
+model.compile(optimizer = "adam" , loss = ["categorical_crossentropy"] , metrics = ["accuracy"])
+
+model.fit(x = x_train_scaled , y = y_train_categorical , epochs = 100 , batch_size = 100 , validation_split = 0.2)
+
+plt.plot(model.history.history["loss"] , label = "Training Loss")
+plt.plot(model.history.history["val_loss"] , label = "Validation Loss")
+
+plt.xlabel("Epochs")
+plt.ylabel("Loss MSE")
+
+plt.legend()
+
+loss , accuracy = model.evaluate(x = x_test_scaled , y = y_test_categorical)
+
+print("Loss: " , loss)
+print("Accuracy: " , accuracy * 100)
+
+
+predictions = model.predict(x_test_scaled[:5])
+
+predicted_classes = le.inverse_transform(np.argmax(predictions , axis = 1))
+
+actual_classes = le.inverse_transform(y_test[:5])
+
+
+print("Predicted Classes are: " , predicted_classes)
+print("Actual Classes are: " , actual_classes)
+

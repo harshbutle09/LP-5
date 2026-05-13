@@ -1,0 +1,113 @@
+%%writefile vector_add.cu
+#include <iostream>
+#include <cuda.h>
+#include <chrono>
+
+using namespace std;
+using namespace std::chrono;
+
+// ---------------- Sequential Vector Addition ----------------
+void sequentialAdd(int *a, int *b, int *c, int n)
+{
+    for(int i = 0; i < n; i++)
+    {
+        c[i] = a[i] + b[i];
+    }
+}
+
+// ---------------- CUDA Parallel Vector Addition ----------------
+__global__ void vectorAdd(int *a, int *b, int *c, int n)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if(i < n)
+    {
+        c[i] = a[i] + b[i];
+    }
+}
+
+int main()
+{
+    int n = 1000000; // 10 lakh elements
+    int size = n * sizeof(int);
+
+    // Host arrays
+    int *a = new int[n];
+    int *b = new int[n];
+    int *c_seq = new int[n];
+    int *c_cuda = new int[n];
+
+    // Initialize arrays
+    for(int i = 0; i < n; i++)
+    {
+        a[i] = i;
+        b[i] = i * 2;
+    }
+
+    // ---------------- Sequential Timing ----------------
+    auto start1 = high_resolution_clock::now();
+
+    sequentialAdd(a, b, c_seq, n);
+
+    auto end1 = high_resolution_clock::now();
+
+    auto duration1 = duration_cast<milliseconds>(end1 - start1);
+
+    // ---------------- CUDA Part ----------------
+
+    int *d_a, *d_b, *d_c;
+
+    cudaMalloc((void**)&d_a, size);
+    cudaMalloc((void**)&d_b, size);
+    cudaMalloc((void**)&d_c, size);
+
+    cudaMemcpy(d_a, a, size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_b, b, size, cudaMemcpyHostToDevice);
+
+    // CUDA timing start
+    auto start2 = high_resolution_clock::now();
+
+    int threadsPerBlock = 256;
+    int blocksPerGrid = (n + threadsPerBlock - 1) / threadsPerBlock;
+
+    vectorAdd<<<blocksPerGrid, threadsPerBlock>>>(d_a, d_b, d_c, n);
+
+    cudaDeviceSynchronize();
+
+    auto end2 = high_resolution_clock::now();
+
+    auto duration2 = duration_cast<milliseconds>(end2 - start2);
+
+    cudaMemcpy(c_cuda, d_c, size, cudaMemcpyDeviceToHost);
+
+    // ---------------- Output ----------------
+
+
+    cout << endl << endl;
+
+    cout << "Sequential Time : "
+         << duration1.count() << " ms" << endl;
+
+    cout << "CUDA Parallel Time : "
+         << duration2.count() << " ms" << endl;
+
+    // ---------------- Free Memory ----------------
+
+    cudaFree(d_a);
+    cudaFree(d_b);
+    cudaFree(d_c);
+
+    delete[] a;
+    delete[] b;
+    delete[] c_seq;
+    delete[] c_cuda;
+
+    return 0;
+}
+
+
+
+//!nvcc vector_add.cu -o vector_add
+
+
+//!./vector_add
